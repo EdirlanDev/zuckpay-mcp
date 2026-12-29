@@ -4,8 +4,13 @@ name: Publicar
 #
 # Nenhum token fica guardado no repositório: os dois serviços reconhecem este
 # workflow por OIDC. No npm, isso depende do Trusted Publisher do pacote
-# zuckpay-mcp apontar para ZuckPay/zuckpay-mcp + publish.yml, com a ação
-# "npm publish" liberada. Renomear este arquivo quebra a publicação.
+# zuckpay-mcp apontar para ZuckPay/zuckpay-mcp + publish.yml + ambiente "npm",
+# com a ação "npm publish" liberada. Renomear este arquivo ou o ambiente quebra
+# a publicação.
+#
+# Só a conta ZuckPay cria tags v* (regra do repositório), e o ambiente "npm" só
+# aceita essas tags. Com o npm exigindo esse ambiente, publicar passa sempre por
+# uma tag de versão.
 #
 # O build roda num job SEM id-token de propósito: as dependências de
 # desenvolvimento, e os scripts de instalação delas, nunca executam com
@@ -96,6 +101,9 @@ jobs:
   npm:
     needs: pack
     runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/zuckpay-mcp/v/${{ needs.pack.outputs.version }}
     permissions:
       id-token: write
     env:
