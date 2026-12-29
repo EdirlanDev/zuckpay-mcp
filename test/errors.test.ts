@@ -25,7 +25,11 @@ describe("toUserMessage", () => {
   });
 
   it("403 SPEI_NOT_ENABLED vira explicação de ativação", () => {
-    const msg = toUserMessage(new ZuckPayApiError(403, "SPEI_NOT_ENABLED"), identity);
+    // Como a API manda: texto em `message` e a constante em `error`.
+    const msg = toUserMessage(
+      new ZuckPayApiError(403, "SPEI não está habilitado para esta conta.", "SPEI_NOT_ENABLED"),
+      identity,
+    );
     expect(msg).toContain("SPEI");
     expect(msg).toContain("ativação");
   });

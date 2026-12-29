@@ -6,7 +6,13 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZuckPayClient } from "../client.js";
-import { formatMoney, pickString } from "../utils/format.js";
+import {
+  formatMoney,
+  pickBoolean,
+  pickNumber,
+  pickString,
+  reusedAmountWarning,
+} from "../utils/format.js";
 import { okResult, safeRun, type ToolResult } from "../utils/result.js";
 import {
   descricaoSchema,
@@ -83,20 +89,60 @@ async function handleCreatePayPalOrder(client: ZuckPayClient, args: unknown): Pr
     const response = await client.post("/v3/paypal/order", body);
 
     const orderId = pickString(response, "orderId") ?? pickString(response, "id");
+    const transactionId = pickString(response, "transactionId");
     const approvalUrl = pickString(response, "approvalUrl") ?? pickString(response, "approval_url");
-    const currency = input.currency ?? "BRL";
-
-    const lines: string[] = ["Ordem PayPal criada ✅", ""];
-    lines.push(`• Ordem: ${orderId ?? "(não informada)"}`);
-    lines.push(`• Valor: ${formatMoney(input.valor, currency)}`);
-    if (approvalUrl !== undefined) {
-      lines.push("", `Link de aprovação (envie ao pagador): ${approvalUrl}`);
-    }
-    lines.push(
-      "",
-      "Fluxo: o pagador abre o link e aprova o pagamento no PayPal. " +
-        "Depois da aprovação, chame capturePayPalOrder com este orderId para efetivar a cobrança.",
+    const requestedCurrency = input.currency ?? "BRL";
+    const requested = formatMoney(input.valor, requestedCurrency);
+    const charged = formatMoney(
+      pickNumber(response, "amount") ?? input.valor,
+      pickString(response, "currency") ?? requestedCurrency,
     );
+
+    // Com o mesmo external_id_client a API devolve a ordem que já existia, com
+    // `duplicate: true`. Essa ordem pode até estar PAGA: tratar como nova faria
+    // o modelo pedir ao cliente que pagasse outra vez.
+    const reused = pickBoolean(response, "duplicate") === true;
+    const alreadyPaid = pickString(response, "status")?.toUpperCase() === "PAID";
+
+    const lines: string[] = [
+      reused ? "Ordem PayPal já existente ♻️" : "Ordem PayPal criada ✅",
+      "",
+    ];
+    if (reused) {
+      lines.push(
+        "Nenhuma ordem nova foi criada: já havia uma com este external_id_client. " +
+          "Use os dados abaixo.",
+        "",
+      );
+    }
+    lines.push(`• Ordem: ${orderId ?? "(não informada)"}`);
+    if (transactionId !== undefined) lines.push(`• Transação: ${transactionId}`);
+    lines.push(`• Valor: ${charged}`);
+    const warning = reused ? reusedAmountWarning(requested, charged) : undefined;
+    if (warning !== undefined) lines.push(warning);
+    if (input.external_id_client !== undefined) {
+      lines.push(`• ID externo: ${input.external_id_client}`);
+    } else {
+      lines.push(
+        "• ID externo: (nenhum) — esta ordem NÃO tem proteção contra duplicidade. " +
+          "Se a chamada falhar ou demorar, confira em listTransactions antes de repetir.",
+      );
+    }
+    if (alreadyPaid) {
+      lines.push(
+        "",
+        "Esta ordem já está PAGA ✅ — não envie link ao pagador nem chame capturePayPalOrder.",
+      );
+    } else {
+      if (approvalUrl !== undefined) {
+        lines.push("", `Link de aprovação (envie ao pagador): ${approvalUrl}`);
+      }
+      lines.push(
+        "",
+        "Fluxo: o pagador abre o link e aprova o pagamento no PayPal. " +
+          "Depois da aprovação, chame capturePayPalOrder com este orderId para efetivar a cobrança.",
+      );
+    }
 
     return okResult(client.redact, lines.join("\n"), response);
   });
@@ -109,11 +155,19 @@ async function handleCapturePayPalOrder(client: ZuckPayClient, args: unknown): P
     const response = await client.post("/v3/paypal/capture", { orderId: input.orderId });
 
     const status = pickString(response, "status");
+    const transactionId = pickString(response, "transactionId");
     const lines: string[] = ["Captura PayPal processada", ""];
     lines.push(`• Ordem: ${input.orderId}`);
+    if (transactionId !== undefined) lines.push(`• Transação: ${transactionId}`);
     lines.push(`• Status: ${status ?? "(não informado)"}`);
     if (status !== undefined && status.toUpperCase() === "PAID") {
       lines.push("", "Pagamento confirmado ✅ — o valor entrará no saldo da conta ZuckPay.");
+    } else if (status !== undefined && status.toUpperCase() === "PENDING") {
+      lines.push(
+        "",
+        "O PayPal ainda está analisando o pagamento. Não capture de novo: " +
+          "acompanhe com getTransactionStatus, usando o ID da transação acima.",
+      );
     }
 
     return okResult(client.redact, lines.join("\n"), response);
@@ -127,7 +181,9 @@ export function registerPayPalTools(server: McpServer, client: ZuckPayClient): v
       title: "Criar ordem PayPal",
       description:
         "Cria uma ordem de pagamento no PayPal via ZuckPay e retorna o link de aprovação para o pagador. " +
-        "Suporta 25 moedas (padrão: BRL). Após o pagador aprovar, use capturePayPalOrder para efetivar.",
+        "Suporta 25 moedas (padrão: BRL). Após o pagador aprovar, use capturePayPalOrder para efetivar. " +
+        "SEMPRE informe external_id_client: é a chave de idempotência — a API devolve a ordem que já existe em vez de " +
+        "criar uma segunda. Se precisar repetir a chamada após erro ou timeout, REUSE exatamente o mesmo external_id_client.",
       inputSchema: createPayPalOrderShape,
       annotations: {
         readOnlyHint: false,

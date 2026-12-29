@@ -154,7 +154,7 @@ describe("handler getBalance", () => {
     available: 1200.0,
     locked: 300.5,
     currency: "BRL",
-    withdraw: { min: 50, max: 20000, fee: { percent: 0, fixed: 0 } },
+    withdraw: { min: 50, max: 15000, fee: { percent: 0, fixed: 0 } },
   };
 
   it("consulta /v3/balance sem query e formata saldos e limites", async () => {

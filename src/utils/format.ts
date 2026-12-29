@@ -39,7 +39,6 @@ export function pickString(obj: unknown, key: string): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-/** Extrai número (aceita string numérica) de um objeto desconhecido. */
 /**
  * Lê um booleano da resposta da API. Aceita as formas que o PHP emite pro
  * mesmo campo conforme o caminho (`true`, `"true"`, `1`) — tratar `1` como
@@ -63,6 +62,7 @@ export function pickBoolean(obj: unknown, key: string): boolean | undefined {
   return undefined;
 }
 
+/** Extrai número (aceita string numérica) de um objeto desconhecido. */
 export function pickNumber(obj: unknown, key: string): number | undefined {
   if (typeof obj !== "object" || obj === null) {
     return undefined;
@@ -77,4 +77,30 @@ export function pickNumber(obj: unknown, key: string): number | undefined {
     return Number.isFinite(parsed) ? parsed : undefined;
   }
   return undefined;
+}
+
+/**
+ * Extrai um identificador como texto. A API devolve o ID de produto, curso e
+ * infração como número e o de transação como string. Ler só string fazia a
+ * tool responder "(sem id)" para itens que tinham ID.
+ */
+export function pickId(obj: unknown, key: string = "id"): string | undefined {
+  return pickString(obj, key) ?? pickNumber(obj, key)?.toString();
+}
+
+/**
+ * Linha de aviso para quando a API reaproveitou uma cobrança de OUTRO valor.
+ * Sem ela o modelo anunciaria ao pagador o preço que pediu agora, e o código
+ * devolvido cobra o preço antigo. Recebe os valores já formatados, para a
+ * comparação incluir a moeda. Retorna undefined quando são iguais.
+ */
+export function reusedAmountWarning(requested: string, charged: string): string | undefined {
+  if (requested === charged) {
+    return undefined;
+  }
+  return (
+    `⚠️ Atenção: você pediu ${requested}, mas a cobrança que já existia com este ` +
+    `external_id_client é de ${charged}, e é esse o valor que o pagador vai ver. ` +
+    "Para cobrar outro valor, crie a cobrança com um external_id_client novo."
+  );
 }

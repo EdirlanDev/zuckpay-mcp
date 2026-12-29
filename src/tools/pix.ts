@@ -12,7 +12,15 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZuckPayClient } from "../client.js";
-import { formatMoney, pickBoolean, pickNumber, pickString, statusLabel } from "../utils/format.js";
+import {
+  formatMoney,
+  pickBoolean,
+  pickId,
+  pickNumber,
+  pickString,
+  reusedAmountWarning,
+  statusLabel,
+} from "../utils/format.js";
 import { okResult, safeRun, type ToolResult } from "../utils/result.js";
 import {
   cpfSchema,
@@ -75,13 +83,8 @@ export const getTransactionStatusSchema = z
     message: "Informe exatamente um: transactionId OU externalIdClient.",
   });
 
-function pickId(response: unknown): string | undefined {
-  return (
-    pickString(response, "transactionId") ??
-    pickNumber(response, "transactionId")?.toString() ??
-    pickString(response, "id") ??
-    pickNumber(response, "id")?.toString()
-  );
+function pickTransactionId(response: unknown): string | undefined {
+  return pickId(response, "transactionId") ?? pickId(response);
 }
 
 async function handleCreatePixCharge(client: ZuckPayClient, args: unknown): Promise<ToolResult> {
@@ -109,9 +112,12 @@ async function handleCreatePixCharge(client: ZuckPayClient, args: unknown): Prom
 
     const response = await client.post("/v3/pix/qrcode", body);
 
-    const transactionId = pickId(response);
+    const transactionId = pickTransactionId(response);
+    const charged = formatMoney(pickNumber(response, "amount") ?? input.valor);
     const amountLiquid = pickNumber(response, "amount_liquid");
-    const qrcode = pickString(response, "qrcode");
+    // Cobrança nova traz o código em `qrcode` e em `pix_code`; a reaproveitada,
+    // só em `pix_code`. Lendo só o primeiro, todo retry ficava sem copia-e-cola.
+    const qrcode = pickString(response, "qrcode") ?? pickString(response, "pix_code");
     const qrcodeImage = pickString(response, "qrcode_image");
     const checkoutUrl = pickString(response, "checkout_url");
 
@@ -134,9 +140,11 @@ async function handleCreatePixCharge(client: ZuckPayClient, args: unknown): Prom
     }
     lines.push(`• Transação: ${transactionId ?? "(não informada)"}`);
     lines.push(
-      `• Valor: ${formatMoney(input.valor)}` +
+      `• Valor: ${charged}` +
         (amountLiquid !== undefined ? ` (líquido estimado: ${formatMoney(amountLiquid)})` : ""),
     );
+    const warning = reused ? reusedAmountWarning(formatMoney(input.valor), charged) : undefined;
+    if (warning !== undefined) lines.push(warning);
     if (input.external_id_client !== undefined) {
       lines.push(`• ID externo: ${input.external_id_client}`);
     } else {
@@ -178,10 +186,15 @@ async function handleGetTransactionStatus(
     const response = await client.get("/v3/pix/status", query);
 
     const status = pickString(response, "status");
-    const transactionId = pickId(response);
+    const transactionId = pickTransactionId(response);
     const amount = pickNumber(response, "amount") ?? pickNumber(response, "valor");
     const method = pickString(response, "method") ?? pickString(response, "payment_method");
-    const paidAt = pickString(response, "paid_at") ?? pickString(response, "data_pagamento");
+    const paidAt =
+      pickString(response, "confirmed_date") ??
+      pickString(response, "paid_at") ??
+      pickString(response, "data_pagamento");
+    // PIX pendente há muito tempo: a API marca `expired` e para de consultar a adquirente.
+    const expired = pickBoolean(response, "expired") === true;
 
     const lines: string[] = ["Status da transação 🔎", ""];
     lines.push(`• Transação: ${transactionId ?? "(não informada)"}`);
@@ -192,8 +205,11 @@ async function handleGetTransactionStatus(
     if (status !== undefined && status.toUpperCase() === "PENDING") {
       lines.push(
         "",
-        "A consulta força sincronização com a adquirente quando pendente — " +
-          "se o pagador acabou de pagar, consulte novamente em alguns segundos.",
+        expired
+          ? "Esta cobrança ficou pendente por tempo demais, e a ZuckPay já não consulta a adquirente por ela. " +
+              "Para cobrar de novo, use um external_id_client NOVO: repetir o antigo devolve esta mesma cobrança."
+          : "A consulta força sincronização com a adquirente quando pendente — " +
+              "se o pagador acabou de pagar, consulte novamente em alguns segundos.",
       );
     }
 

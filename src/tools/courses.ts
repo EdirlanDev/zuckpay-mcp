@@ -8,7 +8,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZuckPayClient } from "../client.js";
-import { pickNumber, pickString } from "../utils/format.js";
+import { pickId, pickNumber, pickString } from "../utils/format.js";
 import { okResult, safeRun, type ToolResult } from "../utils/result.js";
 
 export const listCoursesShape = {
@@ -41,7 +41,7 @@ function pickObjectArray(obj: unknown, key: string): Record<string, unknown>[] {
 function describeCourse(row: Record<string, unknown>): string {
   const title = pickString(row, "title") ?? "(sem título)";
   const status = pickString(row, "status") ?? "?";
-  const id = pickString(row, "id") ?? "(sem id)";
+  const id = pickId(row) ?? "(sem id)";
   const modules = pickNumber(row, "module_count");
   const lessons = pickNumber(row, "lesson_count");
   const students = pickNumber(row, "student_count");

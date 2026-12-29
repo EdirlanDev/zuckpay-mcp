@@ -12,7 +12,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZuckPayClient } from "../client.js";
-import { formatMoney, pickNumber, pickString } from "../utils/format.js";
+import { formatMoney, pickId, pickNumber, pickString } from "../utils/format.js";
 import { assertNoRawPii } from "../utils/redact.js";
 import { okResult, safeRun, type ToolResult } from "../utils/result.js";
 
@@ -68,7 +68,7 @@ function describeChargeback(row: Record<string, unknown>): string {
   const status = pickString(row, "status") ?? "?";
   const amount = pickNumber(row, "amount");
   const reason = pickString(row, "reason") ?? "(sem motivo)";
-  const id = pickString(row, "id") ?? "(sem id)";
+  const id = pickId(row) ?? "(sem id)";
   const parts = [
     status,
     amount !== undefined ? formatMoney(amount) : "(sem valor)",
@@ -81,7 +81,7 @@ function describeChargeback(row: Record<string, unknown>): string {
 function describeRefundRequest(row: Record<string, unknown>): string {
   const status = pickString(row, "status") ?? "?";
   const reason = pickString(row, "reason") ?? "(sem motivo)";
-  const id = pickString(row, "id") ?? "(sem id)";
+  const id = pickId(row) ?? "(sem id)";
   return `• ${status} · ${reason} · id ${id}`;
 }
 
@@ -103,7 +103,7 @@ async function handleListInfractions(client: ZuckPayClient, args: unknown): Prom
     const lines: string[] = [];
     lines.push(`Chargebacks (${chargebacks.length}) ⚠️`);
     if (chargebacks.length === 0) {
-      lines.push("Nenhum chargebacks encontrado.");
+      lines.push("Nenhum chargeback encontrado.");
     } else {
       for (const row of chargebacks) lines.push(describeChargeback(row));
     }
