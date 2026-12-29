@@ -86,6 +86,18 @@ Passada de segurança. Nada aqui muda a forma de chamar as tools de leitura.
 - `VERSION` e a `version` do `package.json` agora têm teste de sincronia — a
   divergência já custou 2 dias de `/healthz` reportando versão errada.
 
+## [0.3.0] - 2026-07-20
+
+### Adicionado
+
+- 12 tools somente-leitura para consultar a própria conta: `getSalesToday`,
+  `listProducts`, `getProduct`, `listCourses`, `listSubscriptions`,
+  `listInfractions`, `getReferralStats`, `getStore`, `listAcquirerRoutes`,
+  `listPaymentLinks`, `listIntegrationKeys` e `listWebhooks`.
+- CPF, e-mail e telefone saem mascarados. As tools de infrações, assinaturas e
+  Indique & Ganhe recusam a resposta se sobrar CPF, CNPJ ou e-mail em claro.
+- README: seção "Sua conta", com exemplos de pedidos.
+
 ## [0.2.1] - 2026-07-17
 
 ### Corrigido

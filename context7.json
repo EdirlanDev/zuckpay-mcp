@@ -1,0 +1,11 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "excludeFolders": ["test"],
+  "excludeFiles": ["withdraw.ts"],
+  "rules": [
+    "Não existe tool de saque: a createPixWithdraw não é registrada desde a 0.3.1, e ZUCKPAY_ENABLE_WITHDRAW=true não tem efeito. O saque exige o PIN do vendedor e é feito só no painel da ZuckPay.",
+    "Ao criar cobrança PIX ou SPEI, envie sempre external_id_client e reuse o mesmo valor ao repetir a chamada, para não criar a cobrança duas vezes.",
+    "Leia client_id e client_secret de variáveis de ambiente ou do header Authorization. Nunca escreva as credenciais no código nem na conversa.",
+    "Nunca peça número de cartão, CVV ou PIN ao usuário. O MCP não cobra cartão diretamente nem faz saque."
+  ]
+}
