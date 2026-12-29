@@ -12,7 +12,10 @@ o CDN responde 301 e converte POST em GET).
 
 Autenticação: HTTP Basic com \`client_id:client_secret\` (painel ZuckPay >
 Desenvolvedores > Credenciais API). Erros vêm como JSON \`{statusCode, message}\`:
-401 credenciais, 400 parâmetros, 405 método, 500 interno.
+400 e 422 parâmetros, 401 credenciais, 403 IP ou recurso não liberado para a
+conta, 404 não encontrado, 405 método, 409 outra requisição com o mesmo
+\`external_id_client\` ainda em processamento, 429 limite de requisições (espere
+antes de repetir), 500 interno.
 
 ## Endpoints
 
@@ -20,13 +23,15 @@ Desenvolvedores > Credenciais API). Erros vêm como JSON \`{statusCode, message}
 |---|---|---|
 | \`/v3/pix/qrcode\` | POST | Cria cobrança PIX (copia-e-cola + QR + checkout hospedado) |
 | \`/v3/pix/status\` | GET | Status por \`transactionId\` ou \`external_id_client\` (PIX, SPEI e cartão) |
-| \`/v3/pix/withdraw\` | POST | Saque PIX (mín. R$ 50,00, máx. R$ 20.000,00 por saque; exige saldo disponível) |
-| \`/v3/spei/cashin\` | POST | Cobrança SPEI México em MXN (retorna CLABE 18 dígitos) |
+| \`/v3/spei/cashin\` | POST | Cobrança SPEI México em MXN, mínimo MX$ 20,00 (retorna CLABE 18 dígitos) |
 | \`/v3/paypal/order\` | POST | Cria ordem PayPal (retorna \`orderId\` + \`approvalUrl\`) |
 | \`/v3/paypal/capture\` | POST | Captura ordem PayPal aprovada |
 | \`/v3/card/keys\` | GET | Chaves públicas dos gateways de cartão |
 | \`/v3/transactions\` | GET | Lista transações da conta (filtros + paginação por cursor) |
-| \`/v3/balance\` | GET | Saldos da conta (disponível, bloqueado D+2, total) e limites de saque |
+| \`/v3/balance\` | GET | Saldos da conta (disponível, bloqueado em liberação, total) e limites de saque |
+
+O prazo de liberação do saldo bloqueado varia conforme o método de pagamento e a
+conta. Saque não está disponível neste MCP: é feito no painel da ZuckPay.
 
 ## Listagem de transações — filtros
 
@@ -46,8 +51,15 @@ cobrança pendente), \`product_id\`, \`splits\` (2–10 recebedores, soma = 100)
 e parâmetros de rastreio (\`utm_*\`, \`fbclid\`, \`fbc\`, \`fbp\`, \`gclid\`,
 \`ttclid\`, \`click_id\`...).
 
-Resposta: \`transactionId\`, \`qrcode\` (copia-e-cola), \`qrcode_image\`,
-\`checkout_url\`, \`amount_liquid\`.
+Resposta: \`transactionId\`, \`amount\`, \`amount_liquid\`, \`pix_code\` (copia-e-cola),
+\`qrcode_image\` e \`checkout_url\`. Leia o código em \`pix_code\`: o campo
+\`qrcode\` traz o mesmo valor, mas só vem em cobrança nova.
+
+Quando a API reaproveita uma cobrança pendente com o mesmo
+\`external_id_client\`, nada novo é criado e \`amount\` é o valor da cobrança
+antiga, mesmo que você tenha enviado outro. A marca muda por método:
+\`idempotency: true\` no PIX, \`idempotent: true\` no SPEI e \`duplicate: true\` no
+PayPal, em que a ordem devolvida pode já estar paga (\`status: "PAID"\`).
 
 ## Webhook (postback) assinado
 

@@ -5,8 +5,9 @@
 Encontrou uma vulnerabilidade no zuckpay-mcp ou na API ZuckPay?
 
 - **NÃO** abra issue pública com detalhes exploráveis.
-- Envie os detalhes para o suporte oficial da ZuckPay pelo painel (chat/ticket), marcando como "segurança".
-- Inclua: versão do pacote, passos de reprodução e impacto estimado.
+- Escreva para **suporte@zuckpay.com.br** com o assunto "Segurança: zuckpay-mcp". Não é preciso ter conta na ZuckPay.
+- Quem já é cliente também pode avisar pelo painel (chat/ticket), marcando como "segurança".
+- Inclua: versão do pacote, passos de reprodução e impacto estimado. Não envie credenciais reais, suas ou de terceiros.
 
 Responderemos o mais rápido possível e daremos crédito na correção, se desejado.
 
@@ -24,4 +25,4 @@ Este servidor foi desenhado com as seguintes invariantes — qualquer quebra del
 
 ## Escopo
 
-Este repositório cobre apenas o cliente MCP. Vulnerabilidades do gateway/API ZuckPay em si devem ser reportadas pelo mesmo canal, mas são tratadas pela equipe da plataforma.
+Este repositório cobre apenas o cliente MCP. Vulnerabilidades da plataforma e da API da ZuckPay devem ser reportadas pelos mesmos canais, mas são tratadas pela equipe da plataforma.
