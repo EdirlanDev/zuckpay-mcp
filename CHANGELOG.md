@@ -2,18 +2,7 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
-## [Não lançado]
-
-### Segurança
-
-- Dependências atualizadas para zerar o `npm audit`, que voltou a acusar falhas
-  altas e críticas: `@modelcontextprotocol/sdk` a partir de `^1.32.3`, `zod` de
-  `^3.25.30` para `^4.6.7` e versões internas no `package-lock.json`. Nenhuma
-  tool mudou de nome, de campos ou de comportamento. A validação `.strict()`
-  dos handlers segue igual; só a descrição do schema deixou de trazer
-  `additionalProperties: false` em 12 tools.
-
-## [0.3.1] - 2026-08-20
+## [0.3.1] - 2026-12-29
 
 Passada de segurança. Nada aqui muda a forma de chamar as tools de leitura.
 
@@ -65,6 +54,13 @@ Passada de segurança. Nada aqui muda a forma de chamar as tools de leitura.
   `^1.29.0` e `tsup` de `^8.2.0` para `^8.5.1`. O piso antigo permitia
   resolver versões com advisory conhecido, e era o que scanners de registry
   reportavam. `npm audit` agora zera em prod e em dev.
+- Dependências atualizadas de novo em dezembro, antes da publicação no npm,
+  porque o `npm audit` voltou a acusar falhas altas e críticas:
+  `@modelcontextprotocol/sdk` a partir de `^1.32.3`, `zod` de `^3.25.30` para
+  `^4.6.7` e versões internas no `package-lock.json`. Essa atualização não
+  mudou nome, campos nem comportamento de nenhuma tool. A validação `.strict()`
+  dos handlers segue igual; só a descrição do schema deixou de trazer
+  `additionalProperties: false` em 12 tools.
 
 ### Removido
 
