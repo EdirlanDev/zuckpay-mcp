@@ -12,12 +12,15 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [20, 22]
+        node-version: [20, 22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -52,3 +55,53 @@ jobs:
 
       - name: Auditoria de dependências
         run: npm audit --audit-level=high
+
+  # O package.json promete Node 18.17, versão em que as ferramentas de teste já
+  # não rodam. Aqui o pacote é montado numa versão nova e aberto na mínima, só
+  # com as dependências de produção, como na máquina de quem instala.
+  node-minimo:
+    name: Abre no Node 18.17
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Montar o pacote
+        run: |
+          npm ci
+          npm run build
+          npm prune --omit=dev
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 18.17.0
+          package-manager-cache: false
+
+      - name: Abrir o servidor e listar as tools
+        env:
+          ZUCKPAY_CLIENT_ID: teste_ci_client_id
+          ZUCKPAY_CLIENT_SECRET: teste_ci_client_secret
+        run: node test/smoke-stdio.mjs
+
+  # Resultado único do CI. É este nome que a regra da branch main exige, para a
+  # regra não precisar mudar quando a lista de versões acima mudar.
+  ci-verde:
+    name: CI verde
+    if: always()
+    needs: [verify, node-minimo]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Todos os jobs passaram?
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Resultados: $RESULTADOS"
+          for r in $RESULTADOS; do
+            [ "$r" = "success" ] || exit 1
+          done
