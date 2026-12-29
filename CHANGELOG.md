@@ -2,6 +2,66 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.3.2] - 2026-12-29
+
+Correções achadas ao comparar o MCP com o que a API responde em produção.
+Nenhuma tool mudou de nome nem de parâmetros. O que ficou mais estrito foi o
+valor mínimo do SPEI, que agora é o mesmo que a API já exigia.
+
+### Corrigido
+
+- **Cobrança reaproveitada aparecia como nova.** Quando já existe uma cobrança
+  com o mesmo `external_id_client`, a API a devolve em vez de criar outra, e
+  avisa com um campo diferente em cada método: `idempotency` no PIX,
+  `idempotent` no SPEI e `duplicate` no PayPal. O MCP só lia o do PIX. No SPEI e
+  no PayPal respondia "criada ✅", e no PayPal, mesmo com a ordem já PAGA,
+  mandava enviar o link ao pagador.
+- **PIX reaproveitado vinha sem o copia-e-cola.** Nesse caso a API manda o
+  código só em `pix_code`, e o MCP procurava só em `qrcode`.
+- **Valor errado na cobrança reaproveitada.** O resultado mostrava o valor
+  pedido na chamada, e não o da cobrança devolvida. Agora mostra o valor real e
+  avisa quando os dois são diferentes.
+- `getTransactionStatus` nunca mostrava a data do pagamento, que a API manda em
+  `confirmed_date`. E, em PIX pendente há tempo demais, mandava consultar de novo
+  em alguns segundos, quando a API já não consulta a adquirente por ele.
+- `listProducts`, `getProduct`, `listCourses` e `listInfractions` mostravam
+  "(sem id)", porque a API manda esses IDs como número.
+- `createSpeiCashin` aceitava valores a partir de MX$ 5,00, mas a API recusa
+  abaixo de MX$ 20,00.
+- `capturePayPalOrder`: com o pagamento em análise no PayPal, orienta a
+  acompanhar a transação em vez de capturar de novo.
+- `getStore` e `getProduct` tratam "não existe" como resposta, não como falha.
+- Referência `zuckpay://docs/api`: sai o endpoint de saque, que não existe mais
+  na API, e sai o "bloqueado D+2", porque o prazo varia por método e conta.
+  Entram o campo `pix_code`, as marcas de cobrança reaproveitada e os erros 403,
+  404, 409, 422 e 429.
+- README: com credenciais longas, o comando do servidor hospedado gerava um
+  header inválido no Linux, onde o `base64` quebra a linha em 76 caracteres.
+- README, seção Segurança: campo desconhecido é descartado, e não rejeitado como
+  o texto dizia; toda consulta GET é refeita em falha de rede, não só a de
+  status; e a varredura de PII roda em quatro tools, não em todas.
+
+### Adicionado
+
+- Testes que executam as 20 tools, do cliente MCP até a requisição HTTP, com
+  respostas no formato da API em produção. Antes, 17 delas nunca eram executadas
+  nos testes.
+- Testes que comparam a documentação com o código: tools do README, variáveis de
+  ambiente e versão do `server.json`.
+- README: comandos para Windows e as variáveis `MCP_TRUST_PROXY_HOPS` e
+  `MCP_MAX_CONNECTIONS`, que só estavam no `.env.example`.
+- `SECURITY.md`: e-mail para avisar vulnerabilidades, sem precisar ter conta.
+- Dependabot, com um PR por semana para o npm e um por mês para as GitHub
+  Actions. Atualização de versão maior fica de fora; correção de segurança, não.
+- CI no Node 24 e no 26, e um teste que abre o servidor no Node 18.17, o mínimo
+  declarado no pacote.
+
+### Alterado
+
+- `createPayPalOrder` orienta o modelo a sempre mandar `external_id_client`, como
+  PIX e SPEI já faziam.
+- README: a ZuckPay é apresentada como plataforma de tecnologia de pagamentos.
+
 ## [0.3.1] - 2026-12-29
 
 Passada de segurança. Nada aqui muda a forma de chamar as tools de leitura.

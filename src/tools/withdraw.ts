@@ -1,11 +1,14 @@
 /**
  * Tool de saque PIX (POST /v3/pix/withdraw) — MOVIMENTA DINHEIRO REAL.
  *
+ * NÃO é registrada (ver src/tools/index.ts), e o endpoint que ela chamava saiu
+ * da API em 29/12/2026: hoje responde 404. Saque é feito no painel.
+ *
  * Camadas de proteção:
- * 1. A tool só é registrada com ZUCKPAY_ENABLE_WITHDRAW=true (opt-in);
+ * 1. A tool só era registrada com ZUCKPAY_ENABLE_WITHDRAW=true (opt-in);
  * 2. O schema exige `confirm: true` e a descrição instrui o modelo a
  *    confirmar valor+chave+tipo com o usuário humano ANTES de chamar;
- * 3. Limites validados localmente: mínimo R$ 50,00, máximo R$ 20.000,00;
+ * 3. Limites validados localmente: mínimo R$ 50,00, máximo R$ 15.000,00;
  * 4. A chave é validada contra o tipo declarado (CPF/EMAIL/PHONE/EVP);
  * 5. O gateway valida server-side o saldo disponível do seller — saldo
  *    insuficiente vira erro claro, nunca saque a descoberto;
@@ -20,7 +23,7 @@ import { okResult, safeRun, type ToolResult } from "../utils/result.js";
 import { digitsOnly, moneySchema, pixKeyTypeSchema } from "../utils/schemas.js";
 
 export const WITHDRAW_MIN_BRL = 50;
-export const WITHDRAW_MAX_BRL = 20_000;
+export const WITHDRAW_MAX_BRL = 15_000;
 
 const EVP_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

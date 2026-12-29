@@ -32,7 +32,7 @@ Servidor [MCP](https://modelcontextprotocol.io) oficial da **ZuckPay** — crie 
 
 ## Em resumo
 
-- **O que é:** servidor MCP oficial da ZuckPay, gateway brasileiro de pagamentos (PIX, cartão, checkout, API).
+- **O que é:** servidor MCP oficial da ZuckPay, plataforma brasileira de tecnologia de pagamentos (PIX, cartão, checkout e API).
 - **Para quem:** quem usa Claude, Cursor ou outro cliente MCP e quer criar cobranças e consultar vendas e saldo por conversa.
 - **O que não faz, por segurança:** não cobra cartão (número e CVV nunca passam pela IA) e não faz saque, que é feito no painel.
 - **Licença:** MIT. **Pacote:** `npx -y zuckpay-mcp`. **Site:** https://www.zuckpay.com.br
@@ -46,7 +46,7 @@ Servidor [MCP](https://modelcontextprotocol.io) oficial da **ZuckPay** — crie 
 | ---------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `createPixCharge`      | Cria cobrança PIX (copia-e-cola + QR Code + checkout hospedado). Suporta idempotência, split, webhook e UTMs    |
 | `getTransactionStatus` | Consulta status por `transactionId` ou pelo seu `external_id_client` (PIX, SPEI e cartão)                       |
-| `createSpeiCashin`     | Cria cobrança SPEI em MXN e retorna a CLABE de 18 dígitos (México)                                              |
+| `createSpeiCashin`     | Cria cobrança SPEI em MXN, a partir de MX$ 20,00, e retorna a CLABE de 18 dígitos (México)                      |
 | `createPayPalOrder`    | Cria ordem PayPal em 25 moedas e retorna o link de aprovação                                                    |
 | `capturePayPalOrder`   | Captura a ordem depois que o pagador aprova                                                                     |
 | `getCardGateways`      | Mostra os gateways de cartão da conta — Stripe (internacional) e cartão nacional (BRL) — com as chaves públicas |
@@ -82,6 +82,8 @@ Gere suas credenciais no painel ZuckPay em **Desenvolvedores → Credenciais API
 
 ### Claude Code
 
+macOS e Linux:
+
 ```bash
 claude mcp add zuckpay \
   -e ZUCKPAY_CLIENT_ID=seu_client_id \
@@ -89,9 +91,17 @@ claude mcp add zuckpay \
   -- npx -y zuckpay-mcp
 ```
 
+Windows, no Prompt de Comando (cmd) e em uma linha só:
+
+```bat
+claude mcp add zuckpay -e ZUCKPAY_CLIENT_ID=seu_client_id -e ZUCKPAY_CLIENT_SECRET=seu_client_secret -- npx -y zuckpay-mcp
+```
+
+> No PowerShell esse comando pode falhar: se o Claude Code foi instalado pelo npm, o PowerShell descarta o `--`.
+
 ### Claude Desktop / Cursor
 
-`claude_desktop_config.json` (ou `.cursor/mcp.json`):
+`claude_desktop_config.json` (ou `.cursor/mcp.json`), igual no Windows, no macOS e no Linux:
 
 ```json
 {
@@ -155,9 +165,9 @@ O MCP **acompanha** as vendas de cartão, mas **não cria** cobrança de cartão
 - **Máscara de segredos**: toda string que sai do processo (resultado de tool, erro, log em stderr) passa por um redactor que mascara o client_id, o client_secret e a forma base64 de ambos.
 - **Sem saque pela IA**: desde a 0.3.1 a tool `createPixWithdraw` não é registrada, nem com `ZUCKPAY_ENABLE_WITHDRAW=true`. O saque exige o PIN do vendedor, e o PIN não deve passar pela conversa do assistente. Saques são feitos no painel da ZuckPay.
 - **Cartão**: a cobrança direta de cartão **não existe** neste MCP por design — PAN/CVV nunca devem passar pelo contexto de um LLM (PCI DSS). Só as chaves públicas são expostas; a cobrança acontece no checkout hospedado.
-- **Sem retry em dinheiro**: requisições POST nunca são repetidas automaticamente; somente `GET /pix/status` retenta uma única vez, e apenas em falha de rede.
-- **PII do comprador em barreira dupla**: o servidor já devolve nome/e-mail/CPF/telefone mascarados; ainda assim, as tools de conta varrem cada resposta atrás de PII crua (`assertNoRawPii`) e **falham em vez de vazar** se o backend algum dia regredir. Campos como `refund_token` são bloqueados por nome.
-- **Validação estrita**: toda entrada passa por schemas zod `.strict()` (campos desconhecidos são rejeitados) antes de qualquer chamada; o corpo enviado à API é montado campo a campo (allowlist).
+- **Sem retry em dinheiro**: requisições POST nunca são repetidas automaticamente; só as consultas (GET) são refeitas, uma única vez e apenas em falha de rede.
+- **PII do comprador em barreira dupla**: o servidor já devolve nome/e-mail/CPF/telefone mascarados; ainda assim, `listInfractions`, `listSubscriptions`, `getReferralStats` e `listIntegrationKeys` varrem cada resposta atrás de PII crua (`assertNoRawPii`) e **falham em vez de vazar** se o backend algum dia regredir. Campos como `refund_token` e `client_secret` são bloqueados por nome.
+- **Validação estrita**: toda entrada passa por schemas zod antes de qualquer chamada. Valor inválido é recusado, campo desconhecido é descartado, e o corpo enviado à API é montado campo a campo (allowlist).
 - Encontrou uma vulnerabilidade? Veja [SECURITY.md](SECURITY.md).
 
 ## Webhook assinado (recomendado)
@@ -184,19 +194,35 @@ npm run build && npm run start:http   # POST /mcp + GET /healthz na porta $PORT 
 - Autenticação por request: `Authorization: Basic base64(client_id:client_secret)`.
   Nada de credencial em URL/query, e nenhuma credencial é logada.
 - Stateless de verdade: nenhum estado entre requests → escala horizontal sem sticky session.
-- Endurecimento embutido: rate limit por IP (429 + `Retry-After`), body máx. 256 KB,
-  timeouts anti-slowloris, `X-Content-Type-Options: nosniff`, sem CORS.
+- Endurecimento embutido: rate limit por IP e por credencial (429 + `Retry-After`), teto de
+  conexões, body máx. 256 KB, timeouts anti-slowloris, `X-Content-Type-Options: nosniff`, sem CORS.
 - Não há tool de saque, nem no modo hospedado nem no local (veja [Segurança](#segurança)).
 
-Cliente (ex.: Claude Code):
+Cliente (ex.: Claude Code) no macOS e no Linux:
 
 ```bash
 claude mcp add --transport http zuckpay https://mcp.zuckpay.com.br/mcp \
-  --header "Authorization: Basic $(printf 'seu_client_id:seu_client_secret' | base64)"
+  --header "Authorization: Basic $(printf 'seu_client_id:seu_client_secret' | base64 | tr -d '\n')"
 ```
 
-Variáveis do serviço HTTP: `PORT` (padrão 8080), `MCP_TRUST_PROXY=true` (atrás de
-proxy/Railway), `MCP_RATE_LIMIT_PER_MINUTE` (padrão 60).
+No Windows são dois passos. O primeiro comando mostra a credencial em base64; cole o resultado no segundo:
+
+```bat
+powershell -NoProfile -Command "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('seu_client_id:seu_client_secret'))"
+claude mcp add --transport http zuckpay https://mcp.zuckpay.com.br/mcp --header "Authorization: Basic COLE_AQUI"
+```
+
+> Base64 não é criptografia: quem tiver esse valor tem a sua credencial. Trate como senha.
+
+Variáveis para hospedar o seu próprio serviço HTTP, todas opcionais:
+
+| Variável                    | Padrão  | Descrição                                                                                           |
+| --------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `PORT`                      | `8080`  | Porta do serviço                                                                                    |
+| `MCP_TRUST_PROXY`           | `false` | Use `true` só se houver um proxy na frente (Railway, Cloudflare): lê o IP real do `X-Forwarded-For` |
+| `MCP_TRUST_PROXY_HOPS`      | `1`     | Quantos proxies confiáveis existem na frente. Na dúvida, deixe 1: contar a mais aceita IP forjado   |
+| `MCP_RATE_LIMIT_PER_MINUTE` | `60`    | Requisições por minuto por IP, em cada instância. Por credencial, o limite é 4 vezes este valor     |
+| `MCP_MAX_CONNECTIONS`       | `512`   | Teto de conexões simultâneas                                                                        |
 
 Deploy com Docker: `docker build -t zuckpay-mcp . && docker run -p 8080:8080 zuckpay-mcp`
 — imagem alpine com usuário non-root e `HEALTHCHECK`. Para Railway, o `railway.toml`

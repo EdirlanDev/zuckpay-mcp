@@ -8,8 +8,11 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZuckPayClient } from "../client.js";
+import { isNotFound } from "../utils/errors.js";
 import { pickString } from "../utils/format.js";
 import { okResult, safeRun, type ToolResult } from "../utils/result.js";
+
+const SEM_LOJA = "Esta conta ainda não tem uma loja criada.";
 
 export const getStoreShape = {};
 
@@ -30,11 +33,18 @@ async function handleGetStore(client: ZuckPayClient, args: unknown): Promise<Too
   return safeRun(client.redact, async () => {
     getStoreSchema.parse(args);
 
-    const response = await client.get("/v3/store", {});
+    let response: unknown;
+    try {
+      response = await client.get("/v3/store", {});
+    } catch (err) {
+      // Conta sem loja é uma resposta normal, mas a API avisa com 404.
+      if (isNotFound(err)) return okResult(client.redact, SEM_LOJA);
+      throw err;
+    }
     const store = pickObject(response, "store");
 
     if (!store) {
-      return okResult(client.redact, "Esta conta ainda não tem uma loja criada.", response);
+      return okResult(client.redact, SEM_LOJA, response);
     }
 
     const name = pickString(store, "name") ?? "(sem nome)";

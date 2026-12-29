@@ -7,7 +7,13 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZuckPayClient } from "../client.js";
-import { formatMoney, pickBoolean, pickString } from "../utils/format.js";
+import {
+  formatMoney,
+  pickBoolean,
+  pickNumber,
+  pickString,
+  reusedAmountWarning,
+} from "../utils/format.js";
 import { okResult, safeRun, type ToolResult } from "../utils/result.js";
 import { emailSchema, externalIdSchema, moneySchema, nomeSchema } from "../utils/schemas.js";
 
@@ -25,9 +31,8 @@ export const createSpeiCashinShape = {
     .describe("RFC (12–13 caracteres) ou CURP (18 caracteres) do pagador"),
   email: emailSchema,
   valor: moneySchema({
-    min: 5,
-    description:
-      "Valor em pesos mexicanos (MXN), mínimo MX$ 5,00. Atenção: a adquirente XPAG exige mínimo de MX$ 20,00 — a API recusa se for o caso.",
+    min: 20,
+    description: "Valor em pesos mexicanos (MXN), mínimo MX$ 20,00",
   }),
   external_id_client: externalIdSchema.optional(),
 };
@@ -56,7 +61,11 @@ async function handleCreateSpeiCashin(client: ZuckPayClient, args: unknown): Pro
 
     // Mesma idempotência do PIX: spei/cashin.php trava em GET_LOCK pelo
     // external_id_client e reaproveita a cobrança pendente em vez de duplicar.
-    const reused = pickBoolean(response, "idempotency") === true;
+    // Só que aqui a flag se chama `idempotent`, e no PIX, `idempotency`.
+    const reused =
+      pickBoolean(response, "idempotent") === true || pickBoolean(response, "idempotency") === true;
+    const requested = formatMoney(input.valor, "MXN");
+    const charged = formatMoney(pickNumber(response, "amount") ?? input.valor, "MXN");
 
     const lines: string[] = [
       reused ? "Cobrança SPEI já existente ♻️" : "Cobrança SPEI criada ✅",
@@ -70,7 +79,9 @@ async function handleCreateSpeiCashin(client: ZuckPayClient, args: unknown): Pro
       );
     }
     lines.push(`• Transação: ${transactionId ?? "(não informada)"}`);
-    lines.push(`• Valor: ${formatMoney(input.valor, "MXN")}`);
+    lines.push(`• Valor: ${charged}`);
+    const warning = reused ? reusedAmountWarning(requested, charged) : undefined;
+    if (warning !== undefined) lines.push(warning);
     if (input.external_id_client !== undefined) {
       lines.push(`• ID externo: ${input.external_id_client}`);
     } else {

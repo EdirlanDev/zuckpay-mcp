@@ -9,7 +9,8 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZuckPayClient } from "../client.js";
-import { formatMoney, pickNumber, pickString } from "../utils/format.js";
+import { isNotFound } from "../utils/errors.js";
+import { formatMoney, pickId, pickNumber, pickString } from "../utils/format.js";
 import { okResult, safeRun, type ToolResult } from "../utils/result.js";
 
 export const listProductsShape = {
@@ -61,7 +62,7 @@ function describeProduct(row: Record<string, unknown>): string {
   const status = pickString(row, "status") ?? "?";
   const price = pickNumber(row, "price");
   const currency = pickString(row, "currency") ?? "BRL";
-  const id = pickString(row, "id") ?? "(sem id)";
+  const id = pickId(row) ?? "(sem id)";
   const type = pickString(row, "type");
 
   const parts = [
@@ -104,7 +105,13 @@ async function handleGetProduct(client: ZuckPayClient, args: unknown): Promise<T
   return safeRun(client.redact, async () => {
     const input = getProductSchema.parse(args);
 
-    const response = await client.get("/v3/products", { id: String(input.id) });
+    let response: unknown;
+    try {
+      response = await client.get("/v3/products", { id: String(input.id) });
+    } catch (err) {
+      if (isNotFound(err)) return okResult(client.redact, "Produto não encontrado.");
+      throw err;
+    }
     const product = pickObject(response, "product");
 
     if (!product) {

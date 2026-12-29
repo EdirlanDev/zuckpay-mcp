@@ -1,0 +1,44 @@
+# Mantém as dependências em dia, sem esperar alguém lembrar de olhar.
+#
+# Nada entra sozinho: o Dependabot abre um PR, o CI testa e uma pessoa aprova.
+# Lembrete: merge na main publica no Railway (produção).
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/Fortaleza
+    # Espera uma semana antes de adotar versão nova: pacote comprometido costuma
+    # ser descoberto e retirado nesse intervalo. Não atrasa correção de segurança.
+    cooldown:
+      default-days: 7
+    groups:
+      # Um PR por semana com tudo, em vez de um por pacote.
+      dependencias:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      seguranca:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      # Troca de versão maior quebra coisas e merece um PR planejado.
+      # Vale só para atualização de rotina: correção de segurança chega assim mesmo.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: America/Fortaleza
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

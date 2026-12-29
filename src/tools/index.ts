@@ -15,6 +15,8 @@
  * (ex.: token de saque pré-autorizado no painel, com escopo e validade), não
  * o PIN do humano. Até lá, saque é feito no painel. Ver src/tools/withdraw.ts,
  * que segue versionado e testado para esse dia.
+ *
+ * Em 29/12/2026 o próprio endpoint saiu da API: /v3/pix/withdraw responde 404.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -57,8 +59,7 @@ export function registerAllTools(server: McpServer, client: ZuckPayClient, confi
   if (config.enableWithdraw) {
     console.error(
       "[zuckpay-mcp] AVISO: ZUCKPAY_ENABLE_WITHDRAW=true não tem mais efeito. " +
-        "A tool de saque foi desativada porque /v3/pix/withdraw exige PIN do vendedor, " +
-        "e o PIN não deve passar pela conversa do assistente. Faça saques pelo painel ZuckPay.",
+        "Este MCP não faz saques. Faça saques pelo painel ZuckPay.",
     );
   }
 }

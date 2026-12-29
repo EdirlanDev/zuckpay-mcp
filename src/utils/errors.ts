@@ -10,10 +10,20 @@ export class ZuckPayApiError extends Error {
   constructor(
     readonly statusCode: number,
     message: string,
+    /** Constante que a API manda no campo `error` (ex.: NOT_FOUND), quando vem. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ZuckPayApiError";
   }
+}
+
+/**
+ * A API disse que o item não existe? Olha a constante, e não só o HTTP 404:
+ * um endereço errado também dá 404 e não pode virar "não encontrado".
+ */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ZuckPayApiError && err.code === "NOT_FOUND";
 }
 
 export class NetworkError extends Error {
@@ -72,7 +82,7 @@ export function toUserMessage(err: unknown, redact: Redactor): string {
         "Verifique ZUCKPAY_CLIENT_ID e ZUCKPAY_CLIENT_SECRET na configuração do cliente MCP."
       );
     }
-    if (err.statusCode === 403 && /SPEI_NOT_ENABLED/i.test(msg)) {
+    if (err.code === "SPEI_NOT_ENABLED") {
       return (
         "SPEI não está habilitado nesta conta ZuckPay (HTTP 403 SPEI_NOT_ENABLED). " +
         "Solicite a ativação ao suporte da plataforma."

@@ -10,10 +10,10 @@
 
 // Hardcoded (não lida do package.json) porque o estágio final do Dockerfile
 // só copia dist/ — package.json não está disponível em runtime no container.
-// Atualizar junto com "version" no package.json a cada release (não há
-// verificação automática — esqueceram no bump pra 0.2.1, healthz reportou
-// 0.2.0 por 2 dias enquanto o código já estava certo).
-export const VERSION = "0.3.1";
+// Atualizar junto com "version" no package.json a cada release: esqueceram no
+// bump pra 0.2.1 e o healthz reportou 0.2.0 por 2 dias com o código já certo.
+// Hoje test/config.test.ts falha se os dois divergirem.
+export const VERSION = "0.3.2";
 
 export const DEFAULT_BASE_URL = "https://www.zuckpay.com.br/conta";
 

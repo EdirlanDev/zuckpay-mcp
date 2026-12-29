@@ -103,8 +103,9 @@ describe("createSpeiCashinSchema", () => {
     }
   });
 
-  it("rejeita valor abaixo de MX$5 e documento com símbolo", () => {
-    expect(createSpeiCashinSchema.safeParse({ ...validSpei, valor: 4.99 }).success).toBe(false);
+  it("exige o mínimo de MX$ 20,00 da API e rejeita documento com símbolo", () => {
+    expect(createSpeiCashinSchema.safeParse({ ...validSpei, valor: 19.99 }).success).toBe(false);
+    expect(createSpeiCashinSchema.safeParse({ ...validSpei, valor: 20 }).success).toBe(true);
     expect(
       createSpeiCashinSchema.safeParse({ ...validSpei, documento: "GODE-561231!" }).success,
     ).toBe(false);
@@ -159,11 +160,11 @@ describe("createPixWithdrawSchema", () => {
     ).toBe(true);
   });
 
-  it("aplica limites: mínimo R$50 e máximo R$20.000", () => {
+  it("aplica limites: mínimo R$50 e máximo R$15.000", () => {
     expect(createPixWithdrawSchema.safeParse({ ...validWithdraw, valor: 49.99 }).success).toBe(
       false,
     );
-    expect(createPixWithdrawSchema.safeParse({ ...validWithdraw, valor: 20_000.01 }).success).toBe(
+    expect(createPixWithdrawSchema.safeParse({ ...validWithdraw, valor: 15_000.01 }).success).toBe(
       false,
     );
   });
