@@ -2,6 +2,13 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [Não publicado]
+
+### Segurança
+
+- A publicação no npm passa por um ambiente do GitHub que só aceita tags `v*`,
+  e essas tags só a conta dona do repositório pode criar.
+
 ## [0.3.2] - 2026-12-29
 
 Correções achadas ao comparar o MCP com o que a API responde em produção.
