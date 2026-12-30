@@ -39,16 +39,24 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createClient } from "./client.js";
 import { ConfigError, resolveBaseUrl, validateCredential, VERSION, type Config } from "./config.js";
+import {
+  createOAuth,
+  type CredentialVerdict,
+  type OAuthDeps,
+  type OAuthHandler,
+} from "./oauth/server.js";
 import { registerPrompts } from "./prompts/index.js";
 import { registerDocsResource } from "./resources/docs.js";
 import { registerAllTools } from "./tools/index.js";
-import { sanitizeText } from "./utils/errors.js";
+import { sanitizeText, ZuckPayApiError } from "./utils/errors.js";
+import { createRateLimiter, MAX_RATE_LIMIT_KEYS } from "./rate-limit.js";
 
 export const MAX_BODY_BYTES = 256 * 1024;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 
-/** Teto de chaves distintas nos mapas de rate limit (ver createRateLimiter). */
-export const MAX_RATE_LIMIT_KEYS = 20_000;
+// O limitador vive em rate-limit.ts (o OAuth também o usa); reexportado aqui
+// porque os testes e quem já importava de http.js continuam funcionando.
+export { createRateLimiter, MAX_RATE_LIMIT_KEYS };
 
 /**
  * Multiplicador do limite por credencial sobre o limite por IP: um mesmo
@@ -93,59 +101,6 @@ export function parseBasicAuth(header: string | undefined): BasicCredentials | u
   } catch {
     return undefined;
   }
-}
-
-/**
- * Rate limiter de janela fixa por chave. Sem dependências, O(1) por hit.
- *
- * O mapa tem TETO (`maxKeys`): sem ele, uma chave controlável pelo cliente
- * (ver `clientIp`) permite inflar a tabela até estourar a memória do processo.
- * Cheio, tenta um sweep oportunista e só então recusa — negar request é
- * degradação temporária, OOM derruba o serviço inteiro.
- */
-export function createRateLimiter(
-  limit: number,
-  windowMs: number = RATE_LIMIT_WINDOW_MS,
-  maxKeys: number = MAX_RATE_LIMIT_KEYS,
-) {
-  const hits = new Map<string, { count: number; windowStart: number }>();
-
-  /** Remove janelas expiradas (chamado por timer, não no hot path). */
-  function sweep(now: number = Date.now()): void {
-    for (const [key, entry] of hits) {
-      if (now - entry.windowStart >= windowMs) {
-        hits.delete(key);
-      }
-    }
-  }
-
-  function check(key: string, now: number = Date.now()): { ok: boolean; retryAfterSec: number } {
-    const entry = hits.get(key);
-
-    if (entry !== undefined && now - entry.windowStart < windowMs) {
-      entry.count += 1;
-      if (entry.count > limit) {
-        return {
-          ok: false,
-          retryAfterSec: Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000)),
-        };
-      }
-      return { ok: true, retryAfterSec: 0 };
-    }
-
-    // Janela nova. Se a tabela está no teto, limpa o que expirou antes de crescer.
-    if (entry === undefined && hits.size >= maxKeys) {
-      sweep(now);
-      if (hits.size >= maxKeys) {
-        return { ok: false, retryAfterSec: Math.max(1, Math.ceil(windowMs / 1000)) };
-      }
-    }
-
-    hits.set(key, { count: 1, windowStart: now });
-    return { ok: true, retryAfterSec: 0 };
-  }
-
-  return { check, sweep, size: () => hits.size };
 }
 
 /**
@@ -304,6 +259,54 @@ interface HttpEnv {
   readonly trustProxyHops: number;
   readonly rateLimit: number;
   readonly maxConnections: number;
+  /** undefined = OAuth desligado (só Basic), como era antes. */
+  readonly oauth?: {
+    readonly issuer: string;
+    readonly secret: string;
+    readonly redirectHosts: string[];
+    readonly formRateLimit: number;
+  };
+}
+
+/**
+ * OAuth só liga se MCP_PUBLIC_URL existir. Ligar pela metade (URL sem segredo,
+ * ou segredo fraco) é erro de configuração: falha na subida em vez de publicar
+ * um servidor de autorização com chave previsível.
+ */
+function loadOAuthEnv(env: NodeJS.ProcessEnv): HttpEnv["oauth"] {
+  const publicUrl = (env.MCP_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
+  const secret = (env.MCP_OAUTH_SECRET ?? "").trim();
+  if (publicUrl === "") {
+    if (secret.length > 0) {
+      throw new ConfigError("MCP_OAUTH_SECRET definido sem MCP_PUBLIC_URL.");
+    }
+    return undefined;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(publicUrl);
+  } catch {
+    throw new ConfigError("MCP_PUBLIC_URL inválida.");
+  }
+  const loopback = ["localhost", "127.0.0.1"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
+    throw new ConfigError("MCP_PUBLIC_URL deve usar https:// (http só em localhost).");
+  }
+  if (parsed.pathname !== "/" || parsed.search !== "" || parsed.hash !== "") {
+    throw new ConfigError("MCP_PUBLIC_URL deve ser só a origem (sem caminho).");
+  }
+  if (secret.length < 32) {
+    throw new ConfigError("MCP_OAUTH_SECRET ausente ou curto (mínimo 32 caracteres).");
+  }
+  const redirectHosts = (env.MCP_OAUTH_REDIRECT_HOSTS ?? "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter((host) => host !== "");
+  const formRateLimit = Number.parseInt(env.MCP_OAUTH_RATE_LIMIT_PER_MINUTE ?? "10", 10);
+  if (!Number.isInteger(formRateLimit) || formRateLimit < 1 || formRateLimit > 10_000) {
+    throw new ConfigError("MCP_OAUTH_RATE_LIMIT_PER_MINUTE inválido (1 a 10000).");
+  }
+  return { issuer: parsed.origin, secret, redirectHosts, formRateLimit };
 }
 
 function loadHttpEnv(env: NodeJS.ProcessEnv = process.env): HttpEnv {
@@ -333,7 +336,28 @@ function loadHttpEnv(env: NodeJS.ProcessEnv = process.env): HttpEnv {
     trustProxyHops,
     rateLimit,
     maxConnections,
+    oauth: loadOAuthEnv(env),
   };
+}
+
+/** Confere a credencial na API ZuckPay (saldo é leitura e barato). */
+async function verifyCredentialsAgainstApi(
+  baseUrl: string,
+  clientId: string,
+  clientSecret: string,
+): Promise<CredentialVerdict> {
+  const client = createClient(
+    Object.freeze({ clientId, clientSecret, baseUrl, enableWithdraw: false }),
+  );
+  try {
+    await client.get("/v3/balance", {});
+    return "ok";
+  } catch (err) {
+    if (err instanceof ZuckPayApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+      return "invalid";
+    }
+    return "unavailable";
+  }
 }
 
 /**
@@ -349,15 +373,43 @@ async function handleMcpPost(
   res: ServerResponse,
   httpEnv: HttpEnv,
   credentialLimiter: ReturnType<typeof createRateLimiter>,
+  oauth: OAuthHandler | undefined,
 ): Promise<void> {
-  const credentials = parseBasicAuth(req.headers.authorization);
+  // Bearer (OAuth) tem prioridade quando o header é Bearer; senão, Basic como sempre.
+  const bearer = oauth?.resolveBearer(req.headers.authorization);
+  const credentials =
+    bearer !== undefined && bearer !== "invalid"
+      ? bearer
+      : bearer === undefined
+        ? parseBasicAuth(req.headers.authorization)
+        : undefined;
   if (credentials === undefined) {
-    jsonRpcError(
+    // O cliente OAuth (ex.: botão de conector do Claude) descobre o servidor de
+    // autorização por este header (RFC 9728). Sem ele, ele só vê "erro de chave".
+    const challenges = ['Basic realm="ZuckPay MCP"'];
+    if (oauth !== undefined) {
+      challenges.push(
+        bearer === "invalid"
+          ? `Bearer error="invalid_token", resource_metadata="${oauth.resourceMetadataUrl}"`
+          : `Bearer resource_metadata="${oauth.resourceMetadataUrl}"`,
+      );
+    }
+    sendJson(
       res,
       401,
-      -32001,
-      "Autenticação necessária: header Authorization: Basic base64(client_id:client_secret).",
-      { "WWW-Authenticate": 'Basic realm="ZuckPay MCP"' },
+      {
+        jsonrpc: "2.0",
+        error: {
+          code: -32001,
+          message:
+            bearer === "invalid"
+              ? "Token inválido ou expirado. Conecte de novo."
+              : "Autenticação necessária: header Authorization: Basic base64(client_id:client_secret)" +
+                (oauth === undefined ? "." : " ou Bearer (OAuth)."),
+        },
+        id: null,
+      },
+      { "WWW-Authenticate": challenges.join(", ") },
     );
     return;
   }
@@ -451,8 +503,26 @@ async function handleMcpPost(
 
 export function startHttpServer(
   env: NodeJS.ProcessEnv = process.env,
+  deps: Partial<OAuthDeps> = {},
 ): ReturnType<typeof createServer> {
   const httpEnv = loadHttpEnv(env);
+  const oauth: OAuthHandler | undefined =
+    httpEnv.oauth === undefined
+      ? undefined
+      : createOAuth(
+          {
+            issuer: httpEnv.oauth.issuer,
+            secret: httpEnv.oauth.secret,
+            extraRedirectHosts: httpEnv.oauth.redirectHosts,
+            formRateLimit: httpEnv.oauth.formRateLimit,
+          },
+          {
+            verifyCredentials:
+              deps.verifyCredentials ??
+              ((clientId, clientSecret) =>
+                verifyCredentialsAgainstApi(httpEnv.baseUrl, clientId, clientSecret)),
+          },
+        );
   const limiter = createRateLimiter(httpEnv.rateLimit);
   const credentialLimiter = createRateLimiter(httpEnv.rateLimit * CREDENTIAL_LIMIT_FACTOR);
   const sweepTimer = setInterval(() => {
@@ -496,6 +566,25 @@ export function startHttpServer(
       return;
     }
 
+    if (oauth !== undefined && path !== "/mcp") {
+      void oauth
+        .handle(req, res, path, ip)
+        .then((handled) => {
+          if (!handled && !res.headersSent) {
+            jsonRpcError(res, 404, -32601, "Rota não encontrada. Use POST /mcp.");
+          }
+        })
+        .catch((err: unknown) => {
+          console.error(
+            `[zuckpay-mcp:http] erro no OAuth (${err instanceof Error ? err.name : "desconhecido"})`,
+          );
+          if (!res.headersSent) {
+            jsonRpcError(res, 500, -32603, "Erro interno do servidor.");
+          }
+        });
+      return;
+    }
+
     if (path !== "/mcp") {
       jsonRpcError(res, 404, -32601, "Rota não encontrada. Use POST /mcp.");
       return;
@@ -507,7 +596,7 @@ export function startHttpServer(
       return;
     }
 
-    void handleMcpPost(req, res, httpEnv, credentialLimiter).catch((err: unknown) => {
+    void handleMcpPost(req, res, httpEnv, credentialLimiter, oauth).catch((err: unknown) => {
       // Só o NOME do erro: o redactor por tenant vive dentro de handleMcpPost
       // (é construído com as credenciais daquele request) e não existe aqui.
       // Logar `err.message` sem ele é um caminho de vazamento de credencial —
