@@ -137,7 +137,7 @@ export function renderAuthorizePage(input: AuthorizePageInput): string {
 <section class="perm" aria-label="Permissões">
 <h2>O que ${who} poderá fazer</h2>
 <ul>
-<li>${ICON_OK}<span>Criar cobranças PIX, SPEI e PayPal</span></li>
+<li>${ICON_OK}<span>Criar cobranças PIX</span></li>
 <li>${ICON_OK}<span>Ver vendas, saldo, produtos e assinaturas</span></li>
 <li class="no">${ICON_NO}<span>Fazer saques ou mexer no seu dinheiro. Isso só pelo painel, com o seu PIN.</span></li>
 </ul>
