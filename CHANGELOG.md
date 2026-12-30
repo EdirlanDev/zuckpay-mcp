@@ -4,6 +4,22 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não publicado]
 
+### Adicionado
+
+- **Conexão pelo botão de conector (OAuth) no modo HTTP.** O Claude e outros
+  clientes que só sabem OAuth agora conseguem conectar em `/mcp`: o seller clica
+  em Vincular, cola o Client ID e o Client Secret numa página da ZuckPay, e o
+  acesso é renovado sozinho. Antes dava "não foi possível se conectar", porque
+  o servidor só aceitava `Basic`.
+  - OAuth 2.1 com PKCE S256 obrigatório, registro automático do cliente e
+    metadados de descoberta. O `Basic` continua igual.
+  - Sem banco: client_id, código, access token (1 h) e refresh token (30 dias)
+    são blocos cifrados com AES-256-GCM. A credencial nunca fica legível.
+  - O Client ID e o Client Secret são conferidos na API antes de liberar o acesso.
+  - Só voltam para endereços de clientes MCP conhecidos; CSRF e limite de
+    tentativas no formulário.
+  - Só liga com `MCP_PUBLIC_URL` e `MCP_OAUTH_SECRET`. Sem elas, nada muda.
+
 ### Segurança
 
 - A publicação no npm passa por um ambiente do GitHub que só aceita tags `v*`,

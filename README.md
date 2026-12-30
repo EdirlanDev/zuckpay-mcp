@@ -214,15 +214,46 @@ claude mcp add --transport http zuckpay https://mcp.zuckpay.com.br/mcp --header 
 
 > Base64 não é criptografia: quem tiver esse valor tem a sua credencial. Trate como senha.
 
+### Conectar pelo botão de conector (OAuth)
+
+Clientes como o **Claude** (Configurações › Conectores › Adicionar conector personalizado)
+só sabem conectar por OAuth. Quando o serviço é publicado com `MCP_PUBLIC_URL` e
+`MCP_OAUTH_SECRET`, o mesmo endereço `/mcp` passa a funcionar assim:
+
+1. Cole `https://mcp.zuckpay.com.br/mcp` e clique em **Vincular**.
+2. Abre uma página da ZuckPay. Cole o seu **Client ID** e o seu **Client Secret** (painel,
+   Desenvolvedores › Credenciais API) e clique em **Autorizar acesso**.
+3. Pronto. O Claude volta conectado e renova o acesso sozinho.
+
+Como funciona por dentro, e o que isto garante:
+
+- OAuth 2.1 com **PKCE S256 obrigatório**, registro automático do cliente (RFC 7591) e
+  descoberta pelos metadados (RFC 9728 e RFC 8414). O `Basic` continua funcionando igual.
+- A página confere o Client ID e o Client Secret **na API ZuckPay** antes de liberar.
+  Credencial errada nunca gera código.
+- O servidor continua **sem estado e sem banco**: o `client_id`, o código, o access token
+  (1 hora) e o refresh token (30 dias) são blocos cifrados com AES-256-GCM que só o serviço
+  abre. A credencial nunca aparece em texto no token, no código nem em URL.
+- Só voltam para endereços de clientes MCP conhecidos (Claude, ChatGPT, Cursor, editores e
+  `localhost`). Qualquer outro `redirect_uri` é recusado no registro. É isso que impede
+  desviar o código para um site de terceiro.
+- O formulário tem proteção contra CSRF e limite de tentativas por IP e por Client ID.
+- **Revogar o acesso:** como não há banco, a revogação é trocar as credenciais da API no
+  painel ZuckPay. O token deixa de funcionar na hora.
+
 Variáveis para hospedar o seu próprio serviço HTTP, todas opcionais:
 
-| Variável                    | Padrão  | Descrição                                                                                           |
-| --------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
-| `PORT`                      | `8080`  | Porta do serviço                                                                                    |
-| `MCP_TRUST_PROXY`           | `false` | Use `true` só se houver um proxy na frente (Railway, Cloudflare): lê o IP real do `X-Forwarded-For` |
-| `MCP_TRUST_PROXY_HOPS`      | `1`     | Quantos proxies confiáveis existem na frente. Na dúvida, deixe 1: contar a mais aceita IP forjado   |
-| `MCP_RATE_LIMIT_PER_MINUTE` | `60`    | Requisições por minuto por IP, em cada instância. Por credencial, o limite é 4 vezes este valor     |
-| `MCP_MAX_CONNECTIONS`       | `512`   | Teto de conexões simultâneas                                                                        |
+| Variável                          | Padrão  | Descrição                                                                                                                              |
+| --------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                            | `8080`  | Porta do serviço                                                                                                                       |
+| `MCP_TRUST_PROXY`                 | `false` | Use `true` só se houver um proxy na frente (Railway, Cloudflare): lê o IP real do `X-Forwarded-For`                                    |
+| `MCP_TRUST_PROXY_HOPS`            | `1`     | Quantos proxies confiáveis existem na frente. Na dúvida, deixe 1: contar a mais aceita IP forjado                                      |
+| `MCP_RATE_LIMIT_PER_MINUTE`       | `60`    | Requisições por minuto por IP, em cada instância. Por credencial, o limite é 4 vezes este valor                                        |
+| `MCP_MAX_CONNECTIONS`             | `512`   | Teto de conexões simultâneas                                                                                                           |
+| `MCP_PUBLIC_URL`                  | vazio   | Endereço público do serviço (`https://mcp.zuckpay.com.br`). Vazio = OAuth desligado, só `Basic`                                        |
+| `MCP_OAUTH_SECRET`                | vazio   | Segredo que cifra os tokens, mínimo 32 caracteres aleatórios. Obrigatório se houver `MCP_PUBLIC_URL`. Trocar invalida todos os acessos |
+| `MCP_OAUTH_REDIRECT_HOSTS`        | vazio   | Domínios extras (separados por vírgula) aceitos como retorno do OAuth, além dos clientes conhecidos                                    |
+| `MCP_OAUTH_RATE_LIMIT_PER_MINUTE` | `10`    | Tentativas por minuto na página de autorização, por IP e por Client ID                                                                 |
 
 Deploy com Docker: `docker build -t zuckpay-mcp . && docker run -p 8080:8080 zuckpay-mcp`
 — imagem alpine com usuário non-root e `HEALTHCHECK`. Para Railway, o `railway.toml`
